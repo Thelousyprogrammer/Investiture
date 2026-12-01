@@ -1,0 +1,31 @@
+name: Update PSA CPI Monthly Snapshot
+
+on:
+  schedule:
+    # Runs monthly on the 6th at 02:00 UTC (10:00 PHT) following PSA inflation release
+    - cron: '0 2 6 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-cpi:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Fetch & preserve PSA monthly snapshot
+        run: node scripts/fetch-psa-cpi.mjs
+
+      - name: Commit updated static CPI archive
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git diff --quiet public/data/psa-cpi.json || (git add public/data/psa-cpi.json && git commit -m "chore(data): update PSA monthly CPI snapshot" && git push)

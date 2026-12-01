@@ -1,0 +1,50 @@
+{
+  "source": "Philippine Statistics Authority (PSA) / BSP Reference Archive",
+  "lastUpdated": "2026-11-05T09:00:00+08:00",
+  "snapshots": [
+    {
+      "period": "2026-08-01",
+      "status": "Official (PSA Certified)",
+      "headlineCpi": 0.061,
+      "foodCpi": 0.046,
+      "transportCpi": 0.135,
+      "housingCpi": 0.079,
+      "coreCpi": 0.041,
+      "bspPolicyRate": 0.0475,
+      "summary": "Temporary Easing Across Food & Utility Baskets"
+    },
+    {
+      "period": "2026-09-01",
+      "status": "Official (PSA Certified)",
+      "headlineCpi": 0.072,
+      "foodCpi": 0.067,
+      "transportCpi": 0.146,
+      "housingCpi": 0.084,
+      "coreCpi": 0.047,
+      "bspPolicyRate": 0.05,
+      "summary": "Broad-Based Surge Triggered by Food & Oil Shock"
+    },
+    {
+      "period": "2026-10-01",
+      "status": "Active Benchmark (Nov 5 Release)",
+      "headlineCpi": 0.078,
+      "foodCpi": 0.061,
+      "transportCpi": 0.201,
+      "housingCpi": 0.093,
+      "coreCpi": 0.054,
+      "bspPolicyRate": 0.055,
+      "summary": "3-Year Peak; Transport Exceeds 20% Critical Barrier"
+    },
+    {
+      "period": "2026-11-01",
+      "status": "Provisional (Pending Dec 5 PSA Release)",
+      "headlineCpi": 0.078,
+      "foodCpi": 0.061,
+      "transportCpi": 0.201,
+      "housingCpi": 0.093,
+      "coreCpi": 0.054,
+      "bspPolicyRate": 0.055,
+      "summary": "Active November Cycle Baseline; Scheduled for Automated CI/CD Update on Dec 6"
+    }
+  ]
+}
