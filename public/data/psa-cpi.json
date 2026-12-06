@@ -46,5 +46,16 @@
       "bspPolicyRate": 0.055,
       "summary": "Active November Cycle Baseline; Scheduled for Automated CI/CD Update on Dec 6"
     }
-  ]
+  ],
+  "psaOpenStatStatus": {
+    "reachable": false,
+    "note": "PSA OpenSTAT unreachable (PSA OpenSTAT HTTP 404); preserved existing snapshots",
+    "checkedAt": "2026-12-06T10:05:40.920Z"
+  },
+  "worldBankAnnualFallback": {
+    "year": "2025",
+    "annualHeadlineCpiPct": 1.66,
+    "fetchedAt": "2026-12-06T10:05:41.097Z"
+  },
+  "lastChecked": "2026-12-06T10:05:41.097Z"
 }
