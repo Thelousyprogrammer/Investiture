@@ -35,7 +35,7 @@ function isValidSnapshot(item: unknown): item is MacroPeriodRecord {
  */
 export async function loadPsaCpiArchive(): Promise<PsaCpiArchivePayload> {
   try {
-    const res = await fetch('/data/psa-cpi.json', { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${import.meta.env.BASE_URL}data/psa-cpi.json`, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Partial<PsaCpiArchivePayload>;
     if (!Array.isArray(data.snapshots)) throw new Error('Invalid snapshots array');
