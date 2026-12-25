@@ -71,19 +71,50 @@ function SimulatorInputs({
   setInflation,
   budgetItems,
   setBudgetItems,
+  macroSnapshots,
 }: ManualInputPanelProps) {
   const [name, setName] = useState('');
   const [envelope, setEnvelope] = useState<EnvelopeType>('Needs');
   const [baselineCost, setBaselineCost] = useState('500');
   const [importBeta, setImportBeta] = useState('0.45');
 
-  const activeTier2Fx = inflation.tier2FxShock ?? live30dFxDelta;
-  const blendedShock =
-    (inflation.headlineCpi + inflation.foodCpi + inflation.transportCpi + inflation.coreCpi + activeTier2Fx) / 5;
+  const activePreset = MACRO_SCENARIO_PRESETS.find((p) => p.id === inflation.scenarioId);
+  const isStaticCombined = Boolean(activePreset?.isStaticPsa);
+  const limiters = activePreset?.limiters;
+  const latestPsa = [...macroSnapshots].sort((a, b) => a.period.localeCompare(b.period)).at(-1);
+
+  const activeHeadline = isStaticCombined && latestPsa ? latestPsa.headlineCpi : inflation.headlineCpi;
+  const activeFood = isStaticCombined && latestPsa ? latestPsa.foodCpi : inflation.foodCpi;
+  const activeTransport = isStaticCombined && latestPsa ? latestPsa.transportCpi : inflation.transportCpi;
+  const activeCore = isStaticCombined && latestPsa ? latestPsa.coreCpi : inflation.coreCpi;
+  const activeTier2Fx = isStaticCombined ? live30dFxDelta : (inflation.tier2FxShock ?? live30dFxDelta);
+  const blendedShock = (activeHeadline + activeFood + activeTransport + activeCore + activeTier2Fx) / 5;
+
+  const clampRate = (pctVal: number, field: keyof NonNullable<typeof limiters>) => {
+    const decimal = (Number.isFinite(pctVal) ? pctVal : 0) / 100;
+    const range = limiters?.[field];
+    if (!range) return decimal;
+    return Math.min(range.max, Math.max(range.min, decimal));
+  };
 
   const applyPreset = (id: MacroScenarioId) => {
+    if (id === 'custom') {
+      setInflation({ ...inflation, scenarioId: 'custom' });
+      return;
+    }
     const preset = MACRO_SCENARIO_PRESETS.find((p) => p.id === id);
     if (!preset) return;
+    if (preset.isStaticPsa && latestPsa) {
+      setInflation({
+        scenarioId: preset.id,
+        headlineCpi: latestPsa.headlineCpi,
+        foodCpi: latestPsa.foodCpi,
+        transportCpi: latestPsa.transportCpi,
+        coreCpi: latestPsa.coreCpi,
+        tier2FxShock: null,
+      });
+      return;
+    }
     setInflation({
       scenarioId: preset.id,
       headlineCpi: preset.headlineCpi,
@@ -113,6 +144,12 @@ function SimulatorInputs({
     setName('');
   };
 
+  const fmtRange = (field: keyof NonNullable<typeof limiters>) => {
+    const r = limiters?.[field];
+    if (!r) return isStaticCombined ? `Static PSA (${latestPsa?.period ?? 'Oct 2026'})` : 'Unconstrained';
+    return `Limiter: ${(r.min * 100).toFixed(1)}%–${(r.max * 100).toFixed(1)}%`;
+  };
+
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -139,13 +176,13 @@ function SimulatorInputs({
                 {p.label}
               </option>
             ))}
-            {inflation.scenarioId === 'custom' && <option value="custom">Custom (User Override)</option>}
+            <option value="custom">Custom (Unconstrained Override)</option>
           </select>
         </div>
         <div className="flex items-end">
           <p className="text-[11px] text-slate-400">
-            {MACRO_SCENARIO_PRESETS.find((p) => p.id === inflation.scenarioId)?.description ??
-              'Custom user-calibrated shock rates feeding Dynamic 50/30/20 Envelopes & Debt Brake.'}
+            {activePreset?.description ??
+              'Unconstrained user-calibrated shock rates feeding Dynamic 50/30/20 Envelopes & Debt Brake.'}
           </p>
         </div>
       </div>
@@ -177,60 +214,82 @@ function SimulatorInputs({
           <input
             type="number"
             step="0.1"
-            value={Number((inflation.headlineCpi * 100).toFixed(2))}
+            disabled={isStaticCombined}
+            min={limiters ? Number((limiters.headlineCpi.min * 100).toFixed(1)) : undefined}
+            max={limiters ? Number((limiters.headlineCpi.max * 100).toFixed(1)) : undefined}
+            value={Number((activeHeadline * 100).toFixed(2))}
             onChange={(e) =>
-              setInflation({ ...inflation, scenarioId: 'custom', headlineCpi: (Number(e.target.value) || 0) / 100 })
+              setInflation({ ...inflation, headlineCpi: clampRate(Number(e.target.value), 'headlineCpi') })
             }
-            className={inputCls}
+            className={`${inputCls} ${isStaticCombined ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          <span className="text-[10px] text-slate-500">{fmtRange('headlineCpi')}</span>
         </div>
         <div>
           <label className={labelCls}>Food CPI (%)</label>
           <input
             type="number"
             step="0.1"
-            value={Number((inflation.foodCpi * 100).toFixed(2))}
+            disabled={isStaticCombined}
+            min={limiters ? Number((limiters.foodCpi.min * 100).toFixed(1)) : undefined}
+            max={limiters ? Number((limiters.foodCpi.max * 100).toFixed(1)) : undefined}
+            value={Number((activeFood * 100).toFixed(2))}
             onChange={(e) =>
-              setInflation({ ...inflation, scenarioId: 'custom', foodCpi: (Number(e.target.value) || 0) / 100 })
+              setInflation({ ...inflation, foodCpi: clampRate(Number(e.target.value), 'foodCpi') })
             }
-            className={inputCls}
+            className={`${inputCls} ${isStaticCombined ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          <span className="text-[10px] text-slate-500">{fmtRange('foodCpi')}</span>
         </div>
         <div>
           <label className={labelCls}>Transport CPI (%)</label>
           <input
             type="number"
             step="0.1"
-            value={Number((inflation.transportCpi * 100).toFixed(2))}
+            disabled={isStaticCombined}
+            min={limiters ? Number((limiters.transportCpi.min * 100).toFixed(1)) : undefined}
+            max={limiters ? Number((limiters.transportCpi.max * 100).toFixed(1)) : undefined}
+            value={Number((activeTransport * 100).toFixed(2))}
             onChange={(e) =>
-              setInflation({ ...inflation, scenarioId: 'custom', transportCpi: (Number(e.target.value) || 0) / 100 })
+              setInflation({ ...inflation, transportCpi: clampRate(Number(e.target.value), 'transportCpi') })
             }
-            className={inputCls}
+            className={`${inputCls} ${isStaticCombined ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          <span className="text-[10px] text-slate-500">{fmtRange('transportCpi')}</span>
         </div>
         <div>
           <label className={labelCls}>Core CPI (%)</label>
           <input
             type="number"
             step="0.1"
-            value={Number((inflation.coreCpi * 100).toFixed(2))}
+            disabled={isStaticCombined}
+            min={limiters ? Number((limiters.coreCpi.min * 100).toFixed(1)) : undefined}
+            max={limiters ? Number((limiters.coreCpi.max * 100).toFixed(1)) : undefined}
+            value={Number((activeCore * 100).toFixed(2))}
             onChange={(e) =>
-              setInflation({ ...inflation, scenarioId: 'custom', coreCpi: (Number(e.target.value) || 0) / 100 })
+              setInflation({ ...inflation, coreCpi: clampRate(Number(e.target.value), 'coreCpi') })
             }
-            className={inputCls}
+            className={`${inputCls} ${isStaticCombined ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          <span className="text-[10px] text-slate-500">{fmtRange('coreCpi')}</span>
         </div>
         <div>
           <label className={labelCls}>Tier 2 FX (%)</label>
           <input
             type="number"
             step="0.1"
+            disabled={isStaticCombined}
+            min={limiters ? Number((limiters.tier2FxShock.min * 100).toFixed(1)) : undefined}
+            max={limiters ? Number((limiters.tier2FxShock.max * 100).toFixed(1)) : undefined}
             value={Number((activeTier2Fx * 100).toFixed(2))}
             onChange={(e) =>
-              setInflation({ ...inflation, scenarioId: 'custom', tier2FxShock: (Number(e.target.value) || 0) / 100 })
+              setInflation({ ...inflation, tier2FxShock: clampRate(Number(e.target.value), 'tier2FxShock') })
             }
-            className={inputCls}
+            className={`${inputCls} ${isStaticCombined ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          <span className="text-[10px] text-slate-500">
+            {isStaticCombined ? 'Live 30D FX Feed' : fmtRange('tier2FxShock')}
+          </span>
         </div>
       </div>
 

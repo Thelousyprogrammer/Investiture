@@ -12,15 +12,30 @@ export type SheetId =
 
 export type MacroScenarioId = 'combined' | 'baseline' | 'fx_shock' | 'stagflation' | 'custom';
 
+export interface MetricRange {
+  min: number;
+  max: number;
+}
+
+export interface ScenarioLimiters {
+  headlineCpi: MetricRange;
+  foodCpi: MetricRange;
+  transportCpi: MetricRange;
+  coreCpi: MetricRange;
+  tier2FxShock: MetricRange;
+}
+
 export interface MacroScenarioPreset {
   id: MacroScenarioId;
   label: string;
   description: string;
+  isStaticPsa?: boolean;
   headlineCpi: number;
   foodCpi: number;
   transportCpi: number;
   coreCpi: number;
   tier2FxShock: number | null; // null = use live/30D USD-PHP delta
+  limiters?: ScenarioLimiters;
 }
 
 export type EnvelopeType = 'Needs' | 'Wants' | 'Savings';

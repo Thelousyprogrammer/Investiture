@@ -15,6 +15,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { ManualInputPanel, type InflationControlState } from './components/ManualInputPanel';
+import { ForexView, InflationView, SimulatorView } from './components/Stage1Views';
 import {
   SEED_BUDGET_ITEMS,
   SEED_CAPEX_ASSETS,
@@ -32,6 +33,8 @@ import {
   SEED_WORKDAY_LOGS,
 } from './data/seedData';
 import { computeBarebonesSummary } from './engine/budgetEngine';
+import { computeDynamicEnvelopeEngine } from './engine/envelopeEngine';
+import { computeForexEngine, computeInflationArchive } from './engine/macroEngine';
 import { useLocalStorageState } from './hooks/useLocalStorageState';
 import { fetchLivePhpCrossRates } from './services/forexService';
 import { loadPsaCpiArchive } from './services/psaCpiService';
@@ -123,7 +126,8 @@ export default function App() {
       setMacroSnapshots((prev) => {
         const byPeriod = new Map(prev.map((p) => [p.period, p]));
         for (const snap of archive.snapshots) {
-          if (!byPeriod.has(snap.period)) {
+          const existing = byPeriod.get(snap.period);
+          if (!existing || existing.status !== 'User Snapshot (Saved)') {
             byPeriod.set(snap.period, snap);
           }
         }
@@ -134,10 +138,45 @@ export default function App() {
 
   const liveUsdPhp = fxPairs.find((p) => p.pair === 'USD / PHP')?.spotPhp ?? 63.7915;
 
+  const forexEngine = useMemo(
+    () => computeForexEngine(fxPairs, SEED_FX_HISTORY, SEED_IMPORT_BASKETS, liveUsdPhp),
+    [fxPairs, liveUsdPhp],
+  );
+
+  const effectiveInflation = useMemo(() => {
+    if (inflation.scenarioId !== 'combined') return inflation;
+    const latestPsa = [...macroSnapshots].sort((a, b) => a.period.localeCompare(b.period)).at(-1);
+    if (!latestPsa) return inflation;
+    return {
+      ...inflation,
+      headlineCpi: latestPsa.headlineCpi,
+      foodCpi: latestPsa.foodCpi,
+      transportCpi: latestPsa.transportCpi,
+      coreCpi: latestPsa.coreCpi,
+      tier2FxShock: null,
+    };
+  }, [inflation, macroSnapshots]);
+
+  const envelopeEngine = useMemo(
+    () =>
+      computeDynamicEnvelopeEngine(
+        income,
+        effectiveInflation,
+        budgetItems,
+        forexEngine.trailing30dFxDelta,
+      ),
+    [income, effectiveInflation, budgetItems, forexEngine.trailing30dFxDelta],
+  );
+
+  const inflationArchive = useMemo(
+    () => computeInflationArchive(SEED_CPI_BASKETS, macroSnapshots, envelopeEngine.blendedShock),
+    [macroSnapshots, envelopeEngine.blendedShock],
+  );
+
   const summary = useMemo(
     () =>
       computeBarebonesSummary({
-        monthlyGrossSalary: income.monthlyGrossSalary,
+        monthlyGrossSalary: envelopeEngine.netDisposablePay,
         isTaxExempt: income.isTaxExempt,
         fxHistory: SEED_FX_HISTORY,
         liveUsdPhp,
@@ -147,7 +186,7 @@ export default function App() {
         workdayLogs,
         budgetItems,
       }),
-    [income, liveUsdPhp, transactions, liquidAccounts, capexAssets, workdayLogs, budgetItems],
+    [envelopeEngine.netDisposablePay, income.isTaxExempt, liveUsdPhp, transactions, liquidAccounts, capexAssets, workdayLogs, budgetItems],
   );
 
   const buildSheetExport = (sheet: SheetId): ExportTablePayload => {
@@ -155,9 +194,19 @@ export default function App() {
       case 'simulator':
         return {
           sheetName: 'Budget Simulator',
-          title: 'Philippine Budget Simulation & Pacing Engine',
-          headers: ['Item', 'Envelope', 'Priority', 'Baseline (PHP)', 'CPI Channel', 'Import Beta'],
-          rows: budgetItems.map((i) => [i.name, i.envelope, i.priority, i.baselineCost, i.cpiChannel, i.importBeta]),
+          title: 'Philippine Budget Simulation & Dynamic 50/30/20 Engine',
+          headers: ['Item', 'Envelope', 'Baseline (PHP)', 'Fluctuation %', 'Shock Impact', 'Simulated Monthly', 'Weekly (/4.33)', 'Daily (/30)', 'Status'],
+          rows: envelopeEngine.items.map((i) => [
+            i.name,
+            i.envelope,
+            i.baselineCost,
+            `${(i.fluctuationPct * 100).toFixed(2)}%`,
+            i.shockImpact,
+            i.simulatedMonthly,
+            Number(i.weeklyPacing.toFixed(2)),
+            Number(i.dailyAllowance.toFixed(2)),
+            i.ruleStatus,
+          ]),
         };
       case 'tracker':
         return {
@@ -169,9 +218,16 @@ export default function App() {
       case 'forex':
         return {
           sheetName: 'Macro Forex Engine',
-          title: 'Philippine Macro Forex Engine & Import Elasticity',
-          headers: ['Pair', 'Economy', 'Spot (PHP)', 'Daily Change', 'Impact Level'],
-          rows: fxPairs.map((p) => [p.pair, p.baseEconomy, p.spotPhp, p.dailyChange, p.macroImpactLevel]),
+          title: 'Philippine Macro Forex Engine & Import Elasticity Matrix',
+          headers: ['Basket', 'Monthly Budget (PHP)', 'Elasticity (Beta)', '30D FX Shift', 'Pass-Through Rate', 'Projected Cost Delta (PHP)'],
+          rows: forexEngine.baskets.map((b) => [
+            b.category,
+            b.monthlyBudget,
+            b.beta,
+            `${(b.fxShift30d * 100).toFixed(3)}%`,
+            `${(b.passThroughRate * 100).toFixed(3)}%`,
+            Number(b.projectedCostDelta.toFixed(2)),
+          ]),
         };
       case 'workday':
         return {
@@ -363,21 +419,21 @@ export default function App() {
             macroSnapshots={macroSnapshots}
             setMacroSnapshots={setMacroSnapshots}
           />
-          <SheetBarebonesView payload={buildSheetExport(activeSheet)} />
-          {activeSheet === 'inflation' && (
-            <SheetBarebonesView
-              payload={{
-                sheetName: 'CPI Baskets',
-                title: 'PSA Sectoral CPI Baskets (Sep vs Oct 2026)',
-                headers: ['Category', 'Weight', 'Sep 2026', 'Oct 2026', 'Transmission', 'Status'],
-                rows: SEED_CPI_BASKETS.map((b) => [b.category, b.weight, b.sep2026Rate, b.oct2026Rate, b.transmission, b.regimeStatus]),
-              }}
+          {activeSheet === 'simulator' ? (
+            <SimulatorView
+              data={envelopeEngine}
+              onUpdateItemBaseline={(id, baselineCost) =>
+                setBudgetItems(
+                  budgetItems.map((item) => (item.id === id ? { ...item, baselineCost } : item)),
+                )
+              }
             />
-          )}
-          {activeSheet === 'forex' && (
-            <div className="text-xs text-slate-400">
-              Loaded {SEED_IMPORT_BASKETS.length} household import-elasticity baskets & {SEED_FX_HISTORY.length} historical USD/PHP closes.
-            </div>
+          ) : activeSheet === 'forex' ? (
+            <ForexView data={forexEngine} />
+          ) : activeSheet === 'inflation' ? (
+            <InflationView data={inflationArchive} snapshots={macroSnapshots} />
+          ) : (
+            <SheetBarebonesView payload={buildSheetExport(activeSheet)} />
           )}
         </main>
       </div>

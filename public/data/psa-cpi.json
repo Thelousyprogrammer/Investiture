@@ -1,6 +1,6 @@
 {
   "source": "Philippine Statistics Authority (PSA) / BSP Reference Archive",
-  "lastUpdated": "2026-11-05T09:00:00+08:00",
+  "lastUpdated": "2026-12-04T09:00:00+08:00",
   "snapshots": [
     {
       "period": "2026-08-01",
@@ -30,21 +30,21 @@
       "headlineCpi": 0.078,
       "foodCpi": 0.061,
       "transportCpi": 0.201,
-      "housingCpi": 0.093,
+      "housingCpi": 0.1,
       "coreCpi": 0.054,
       "bspPolicyRate": 0.055,
       "summary": "3-Year Peak; Transport Exceeds 20% Critical Barrier"
     },
     {
       "period": "2026-11-01",
-      "status": "Provisional (Pending Dec 5 PSA Release)",
-      "headlineCpi": 0.078,
-      "foodCpi": 0.061,
-      "transportCpi": 0.201,
-      "housingCpi": 0.093,
+      "status": "Active Benchmark (Dec 4 Release)",
+      "headlineCpi": 0.074,
+      "foodCpi": 0.056,
+      "transportCpi": 0.161,
+      "housingCpi": 0.1,
       "coreCpi": 0.054,
       "bspPolicyRate": 0.055,
-      "summary": "Active November Cycle Baseline; Scheduled for Automated CI/CD Update on Dec 6"
+      "summary": "Headline eased to 7.4% on transport slowdown (16.1%) and food moderation (5.6%)"
     }
   ],
   "psaOpenStatStatus": {

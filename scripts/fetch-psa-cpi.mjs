@@ -2,10 +2,10 @@
  * Zero-cost PSA / Macro CPI Snapshot Updater (Option A CI/CD Script).
  *
  * 1. Queries PSA OpenSTAT PxWeb API (CPI 2018=100, All Items & Commodity Groups)
- *    to retrieve actual monthly Philippine inflation figures when published (~5th of month).
+ *    and sends a structured POST query to parse latest monthly inflation if published.
  * 2. Falls back to World Bank Open Data API (annual PHL CPI) for macro verification.
- * 3. Preserves and upserts monthly snapshots in public/data/psa-cpi.json for
- *    long-term economic feasibility analysis.
+ * 3. Preserves and upserts monthly snapshots in public/data/psa-cpi.json with
+ *    strict bounds validation for long-term economic feasibility analysis.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -22,14 +22,40 @@ async function fetchPsaOpenStatMetadata() {
   return res.json();
 }
 
+async function fetchPsaLatestHeadlineCpi(timeVar, itemVar) {
+  const latestCode = timeVar?.values?.[timeVar.values.length - 1];
+  const allItemsCode = itemVar?.values?.[0];
+  if (!latestCode || !allItemsCode) return null;
+
+  const query = {
+    query: [
+      { code: itemVar.code, selection: { filter: 'item', values: [allItemsCode] } },
+      { code: timeVar.code, selection: { filter: 'item', values: [latestCode] } },
+    ],
+    response: { format: 'json' },
+  };
+
+  const res = await fetch(PSA_OPENSTAT_CPI_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return null;
+  const payload = await res.json();
+  const val = Number(payload?.data?.[0]?.values?.[0]);
+  if (!Number.isFinite(val) || val < -50 || val > 100) return null;
+  return { periodCode: String(latestCode), headlineRatePct: val };
+}
+
 async function fetchWorldBankAnnualFallback() {
   const res = await fetch(WB_CPI_URL, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`World Bank HTTP ${res.status}`);
   const json = await res.json();
   const latest = Array.isArray(json) && Array.isArray(json[1]) ? json[1].find((r) => r.value !== null) : null;
-  if (!latest) return null;
+  if (!latest || !Number.isFinite(latest.value) || latest.value < -50 || latest.value > 100) return null;
   return {
-    year: latest.date,
+    year: String(latest.date).slice(0, 10),
     annualHeadlineCpiPct: Number(latest.value.toFixed(2)),
     fetchedAt: new Date().toISOString(),
   };
@@ -39,17 +65,20 @@ async function main() {
   const raw = await fs.readFile(DATA_PATH, 'utf8');
   const archive = JSON.parse(raw);
 
-  // 1. Probe PSA OpenSTAT PxWeb table metadata for latest available period
   try {
     const meta = await fetchPsaOpenStatMetadata();
     if (meta && Array.isArray(meta.variables)) {
       const timeVar = meta.variables.find((v) => /year|month|period/i.test(v.text || v.code || ''));
+      const itemVar = meta.variables.find((v) => /commodity|item|group/i.test(v.text || v.code || ''));
       const latestCode = timeVar?.values?.[timeVar.values.length - 1];
       const latestLabel = timeVar?.valueTexts?.[timeVar.valueTexts.length - 1];
+      const parsedLatest = await fetchPsaLatestHeadlineCpi(timeVar, itemVar).catch(() => null);
+
       archive.psaOpenStatStatus = {
         reachable: true,
-        table: meta.title ?? 'PSA CPI (2018=100)',
-        latestAvailablePeriod: latestLabel ?? latestCode ?? 'unknown',
+        table: String(meta.title ?? 'PSA CPI (2018=100)').slice(0, 120),
+        latestAvailablePeriod: String(latestLabel ?? latestCode ?? 'unknown').slice(0, 40),
+        parsedLatest,
         checkedAt: new Date().toISOString(),
       };
     }
@@ -61,7 +90,6 @@ async function main() {
     };
   }
 
-  // 2. World Bank annual fallback verification
   try {
     const wb = await fetchWorldBankAnnualFallback();
     if (wb) archive.worldBankAnnualFallback = wb;
